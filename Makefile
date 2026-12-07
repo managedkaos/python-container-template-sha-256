@@ -41,10 +41,13 @@ test: ## Run the unit tests
 build: lint test ## Lint, test, and build the Docker image
 	docker build --tag $(APP):$(TAG) .
 
+shell: ## Open a shell in the image built by make build
+	docker run --rm -it --entrypoint sh $(APP):$(TAG)
+
 clean: ## Remove the container and local cache files
 	docker container stop $(APP) || true
 	docker container rm $(APP) || true
 	@rm -rf ./__pycache__ ./tests/__pycache__ .ruff_cache
 	@rm -f .*~ *.pyc
 
-.PHONY: help all requirements lint fmt test build clean development-requirements pre-commit-install pre-commit-run pre-commit-update pre-commit-clean secrets-baseline
+.PHONY: help all requirements lint fmt test build shell clean development-requirements pre-commit-install pre-commit-run pre-commit-update pre-commit-clean secrets-baseline
