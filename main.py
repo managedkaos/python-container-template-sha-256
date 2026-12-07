@@ -2,9 +2,10 @@
 Use this template to create a custom Python function
 """
 
-# import os
-# import re
+import argparse
 import sys
+
+DEFAULT_INPUT = "default_value"
 
 
 def custom_function(function_input):
@@ -14,9 +15,22 @@ def custom_function(function_input):
     return f"Custom function output: {function_input}"
 
 
-if __name__ == "__main__":
-    # Set the input to be sys.argv[1] if it exists
-    # otherwise set it to a default value
-    input_value = sys.argv[1] if len(sys.argv) > 1 else "default_value"
+def main(argv=None):
+    """
+    Parse command-line arguments and run custom_function.
+    """
+    parser = argparse.ArgumentParser(description=__doc__.strip())
+    parser.add_argument(
+        "input_value",
+        nargs="?",
+        default=DEFAULT_INPUT,
+        help=f"value to pass to custom_function (default: {DEFAULT_INPUT})",
+    )
+    args = parser.parse_args(argv)
 
-    print(custom_function(sys.argv[1]))
+    print(custom_function(args.input_value))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -42,10 +42,11 @@ These are the findings from a review of the template, with a proposed fix for ea
 
 ## 2. Outdated versions
 
-### 2.1 Python runtime
+### 2.1 Python runtime (decision: 3.15)
 
 - **Finding:** The Dockerfile, the CI workflow and `pyproject.toml` all target Python 3.14. The latest release is 3.15 (3.15.2, released October 2026). Python 3.14 receives bug fixes until 2027-10.
 - **Remediation:** Move to Python 3.15 in all three places: the Dockerfile `FROM`, CI `python-version`, and `requires-python`, `classifiers` and ruff `target-version` in `pyproject.toml`. Before switching, check that your dependencies publish 3.15 wheels.
+- **Decision:** Target Python 3.15. If uv is used (5.1), also pin the version in a `.python-version` file so local, CI and container builds all match.
 
 ### 2.2 GitHub Actions versions
 
@@ -144,10 +145,16 @@ These are the findings from a review of the template, with a proposed fix for ea
 
 ## 5. Python tooling
 
-### 5.1 Dependencies aren't pinned
+### 5.1 Dependencies aren't pinned (decision: adopt uv)
 
 - **Finding:** `requirements.txt` and `development-requirements.txt` list packages without versions, so each build can install different versions of bandit, ruff and pre-commit.
 - **Remediation:** Switch to `uv`, with dependencies declared in `pyproject.toml` and locked in `uv.lock`. uv is the 2026 standard, and it makes both CI and Docker builds faster and reproducible. If you'd rather stay on pip, use `pip-tools` (`pip-compile --generate-hashes`).
+- **Decision:** Adopt uv. This means:
+  - Replace `requirements.txt` and `development-requirements.txt` with `[project.dependencies]` and a `dev` dependency group in `pyproject.toml`, locked in a committed `uv.lock`.
+  - Makefile targets use `uv sync` and `uv run`.
+  - CI uses `astral-sh/setup-uv` (pinned by SHA, see 2.3) with caching, and runs `uv sync --locked`.
+  - The Dockerfile copies the `uv` binary from the official uv image (pinned by digest), then runs `uv sync --locked --no-dev` in the builder stage (3.5).
+  - Because the layout is flat (5.4), uv is configured as an app, not an installable package: `[tool.uv] package = false`.
 
 ### 5.2 `pyproject.toml` is incomplete
 
@@ -162,15 +169,25 @@ These are the findings from a review of the template, with a proposed fix for ea
   - Remove `ignore = ["E203"]`.
   - Add the ruff rule sets `UP`, `B`, `S` (bandit's checks, built into ruff), `SIM` and `RUF`. The current code already passes all of them.
 
-### 5.3 Testing is limited
+### 5.3 Testing is limited (decision: adopt pytest)
 
 - **Finding:** The tests use `unittest`, don't measure coverage, and don't test the command-line entry point, which is why finding 1.1 went unnoticed.
 - **Remediation:** Switch to pytest with pytest-cov, and add tests for the entry point, both with and without an argument.
+- **Decision:** Adopt pytest. This means:
+  - Add `pytest` and `pytest-cov` to the `dev` dependency group.
+  - Configure them under `[tool.pytest.ini_options]` in `pyproject.toml`.
+  - Rewrite `test_main.py` as plain pytest functions, keeping it in the root.
+  - `make test` runs `uv run pytest`.
 
-### 5.4 The project layout is flat
+### 5.4 Project layout (decision: keep it flat)
 
-- **Finding:** All code is in a single `main.py` at the repository root, which gets hard to manage as a project grows.
-- **Remediation (optional):** Move to a `src/` layout with a package and a `[project.scripts]` entry point, so the template can grow past one file.
+- **Context:** All code is in `main.py` and `test_main.py` at the repository root. A `src/` layout with a package, a `tests/` directory and a `[project.scripts]` entry point was considered.
+- **Decision:** Keep the flat layout. This template is meant for simple, one-script apps that need a quick start with a `main.py` and tests. A `src/` layout would add packaging steps, a build backend and an install-before-test step without much benefit at that size.
+- **Notes:** The other updates should keep working with the flat layout:
+  - Keep `COPY main.py` in the Dockerfile and the `.dockerignore` from 3.6. Also exclude `test_*.py` from the image.
+  - If pytest is adopted (5.3), it finds `test_main.py` in the root without extra configuration.
+  - If uv is adopted (5.1), use `uv init --app`-style settings (no build backend, `package = false` under `[tool.uv]`).
+  - Revisit this decision if an app built from the template grows past a few modules.
 
 ## 6. Makefile and README
 
@@ -196,7 +213,9 @@ These are the findings from a review of the template, with a proposed fix for ea
 - **Context:** The purpose of this project is to create a version of the template that uses Git's SHA-256 object format (`git rev-parse --show-object-format` returns `sha256`). It was seeded from the SHA-1 template at <https://github.com/managedkaos/python-container-template>. The SHA-256 format is intentional and is not a finding.
 - **Notes:** The rest of the toolchain works with 64-character object IDs, including pre-commit, the short-SHA image tags in the Makefile and the metadata-action `type=sha` tags. The `format=long` image tag will be 64 characters rather than 40, which is within the 128-character limit for Docker tags. When you make the README changes in 6.3, consider stating the SHA-256 purpose in the README too. The current uncommitted README change removed it.
 
-## Open decisions
+## Decisions
 
-- **Python version:** move to 3.15 (latest) or stay on 3.14 (supported until 2027-10).
-- **Section 5 choices:** whether to adopt uv, pytest and a `src/` layout. These are optional and opinionated.
+- **Python version:** 3.15 (see 2.1).
+- **Dependency management:** uv (see 5.1).
+- **Test framework:** pytest with pytest-cov (see 5.3).
+- **Project layout:** flat (see 5.4).

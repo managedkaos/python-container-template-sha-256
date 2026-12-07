@@ -29,8 +29,8 @@ jobs:
       - name: Lint with Ruff
         run: make lint
 
-      - name: Run pre-commit workflow
-        run: make pre-commit-install pre-commit-run
+      - name: Run pre-commit checks
+        run: make pre-commit-run
 
   test:
     needs: lint
@@ -62,6 +62,11 @@ jobs:
 
     steps:
       - uses: actions/checkout@v5
+
+      # Emulation is needed to build the linux/arm64 image on an amd64 runner
+      # https://github.com/docker/setup-qemu-action
+      - name: Setup QEMU
+        uses: docker/setup-qemu-action@v4
 
       - name: Setup Docker buildx
         uses: docker/setup-buildx-action@v3
@@ -96,7 +101,7 @@ jobs:
       - name: Archive metadata
         uses: actions/upload-artifact@v4
         with:
-          name: metadata-${{ matrix.context }}.json
+          name: docker-metadata
           path: ${{steps.meta.outputs.bake-file }}
 
       # Build and push Docker image with Buildx (don't push on PR)
