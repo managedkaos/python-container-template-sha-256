@@ -124,6 +124,12 @@ These are the findings from a review of the template, with a proposed fix for ea
 - **Finding:** Images built locally carry no OCI metadata labels.
 - **Remediation:** Add basic `LABEL org.opencontainers.image.*` entries. In CI, metadata-action already provides most of them.
 
+### 3.8 Debian security fixes lag behind the base image
+
+- **Status:** Done. With the step added, a local Grype scan using the CI settings passes. All the OpenSSL findings and the other Debian findings are gone. The remaining findings are in the Python interpreter, are medium severity or lower, and don't block the build.
+- **Finding:** The first CI scan failed on high-severity OpenSSL vulnerabilities (OpenSSL 3.5.9, fixed in 3.5.10). Debian had already published the fixed packages, but `python:3.15-slim` hadn't been republished with them, so the latest digest still had the vulnerable version.
+- **Remediation:** Add `apt-get update && apt-get upgrade -y --no-install-recommends` to the runtime stage, and delete the package lists afterwards. The trade-off is reproducibility: builds of the same commit can differ by the Debian updates available on the day they're built. The base image digest stays pinned.
+
 ## 4. CI/CD (`.github/workflows/publish-image-to-ghcr.yml`)
 
 ### 4.1 Permissions are broader than needed
@@ -286,3 +292,21 @@ These are the findings from a review of the template, with a proposed fix for ea
 - **Trade-offs:**
   - By default the hook runs in offline mode. Offline mode skips checks that need the GitHub API, including the check that each pinned SHA is a real commit in that action's repository rather than an impostor commit from a fork. For those checks, run `GH_TOKEN=$(gh auth token) uvx zizmor .github/workflows/` locally from time to time, or pass a token to the hook in CI.
   - zizmor reports some findings at low confidence. Expect to add an occasional `# zizmor: ignore[<rule>]` comment, with a note saying why the finding doesn't apply.
+
+### Rebuild the image on a schedule
+
+- **Status:** Not started.
+- **Context:** The vulnerability scan (4.6) and the Debian security updates (3.8) only run when the image is built. A published image doesn't change, so new vulnerabilities disclosed after it's built go unpatched until someone pushes a new commit.
+- **Proposal:** Add a weekly `schedule` trigger to `publish-image-to-ghcr.yml`. Scheduled runs build from `main`, so each week `main` is rebuilt with current Debian updates, rescanned and republished:
+
+  ```yaml
+  on:
+    schedule:
+      - cron: "17 6 * * 1"   # Mondays at 06:17 UTC
+  ```
+
+- **Trade-offs:**
+  - **Tags:** a scheduled build republishes the `main` and commit SHA tags with a new digest. Anyone who pulls by tag gets the patched image, but the same SHA tag now points to different image contents over time. Anyone who needs a fixed image should pull by digest.
+  - **Failures:** if a new high-severity vulnerability has no fix yet, the scheduled run fails and nothing is published. That's the intended signal, but someone needs to watch for failed runs.
+  - **Release tags:** a scheduled run doesn't rebuild release tags such as `1.2.3`. To patch a release, cut a new patch release.
+  - **Inactive repositories:** GitHub disables scheduled workflows after 60 days without repository activity, so a template copy nobody touches stops rebuilding.
