@@ -1,0 +1,5 @@
+# Development dependencies
+bandit
+detect-secrets
+pre-commit
+ruff
