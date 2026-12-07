@@ -2,8 +2,20 @@ name: Build and Push Image
 
 on:
   push:
+    branches: [main]
+    tags: ["v*.*.*"]
   pull_request:
+    branches: [main]
   workflow_dispatch:
+
+# Default to read-only. Jobs that need more ask for it explicitly.
+permissions:
+  contents: read
+
+# Cancel outdated pull request runs. Runs on main and tags always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   # Use docker.io for Docker Hub if empty
@@ -11,17 +23,29 @@ env:
   # github.repository as <account>/<repo>
   IMAGE_NAME: ${{ github.repository }}
 
-
 jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # No job pushes to git, so don't leave the token in the workspace
+          persist-credentials: false
 
       - name: Setup Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0 # zizmor: ignore[cache-poisoning]
         with:
           python-version: "3.15"
+          # Reviewed: the pip cache is only used to lint and test, never to build the published image
+          cache: pip # zizmor: ignore[cache-poisoning]
+          cache-dependency-path: "*requirements.txt"
+
+      # Reviewed: pre-commit environments are only used to lint, never to build the published image
+      - name: Cache pre-commit environments
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0 # zizmor: ignore[cache-poisoning]
+        with:
+          path: ~/.cache/pre-commit
+          key: pre-commit-${{ runner.os }}-py3.15-${{ hashFiles('.pre-commit-config.yaml') }}
 
       - name: Install dependencies
         run: make development-requirements
@@ -30,18 +54,23 @@ jobs:
         run: make lint
 
       - name: Run pre-commit checks
-        run: make pre-commit-run
+        run: pre-commit run --all-files --show-diff-on-failure
 
   test:
-    needs: lint
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # No job pushes to git, so don't leave the token in the workspace
+          persist-credentials: false
 
       - name: Setup Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0 # zizmor: ignore[cache-poisoning]
         with:
           python-version: "3.15"
+          # Reviewed: the pip cache is only used to lint and test, never to build the published image
+          cache: pip # zizmor: ignore[cache-poisoning]
+          cache-dependency-path: "*requirements.txt"
 
       - name: Install dependencies
         run: make development-requirements
@@ -50,18 +79,28 @@ jobs:
         run: make test
 
   build:
-    needs: test
+    needs: [lint, test]
     runs-on: ubuntu-latest
 
     permissions:
       contents: read
+      # Push images to GitHub Container Registry
       packages: write
-      # This is used to complete the identity challenge
-      # with sigstore/fulcio when running outside of PRs.
+      # Request an OIDC token for keyless signing with sigstore/fulcio
       id-token: write
+
+    env:
+      # Release tags build without the shared GitHub Actions cache, so released images never
+      # depend on cached layers. Within a run, the push build still reuses layers from the
+      # scan build through the Buildx builder's own local cache.
+      CACHE_FROM: ${{ !startsWith(github.ref, 'refs/tags/') && 'type=gha' || '' }}
+      CACHE_TO: ${{ !startsWith(github.ref, 'refs/tags/') && 'type=gha,mode=max' || '' }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # No job pushes to git, so don't leave the token in the workspace
+          persist-credentials: false
 
       # Emulation is needed to build the linux/arm64 image on an amd64 runner
       # https://github.com/docker/setup-qemu-action
@@ -89,20 +128,49 @@ jobs:
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
             type=sha,format=short,prefix=,suffix=
             type=sha,format=long,prefix=,suffix=
             type=ref,event=branch,prefix=,suffix=
 
-      - name: Disply metadata
-        run: |
-          cat ${{steps.meta.outputs.bake-file }}
+      - name: Display metadata
+        env:
+          BAKE_FILE: ${{ steps.meta.outputs.bake-file }}
+        run: cat "${BAKE_FILE}"
 
       # https://github.com/actions/upload-artifact
       - name: Archive metadata
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: docker-metadata
-          path: ${{steps.meta.outputs.bake-file }}
+          path: ${{ steps.meta.outputs.bake-file }}
+
+      # Build a local linux/amd64 copy of the image to scan before anything is pushed.
+      # The multi-platform build below reuses its layers.
+      - name: Build image for scanning
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          push: false
+          provenance: false
+          sbom: false
+          tags: scan-target:${{ github.sha }}
+          cache-from: ${{ env.CACHE_FROM }}
+          cache-to: ${{ env.CACHE_TO }}
+
+      # Fail on high or critical vulnerabilities that have a fix available
+      # https://github.com/anchore/scan-action
+      - name: Scan image for vulnerabilities
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: scan-target:${{ github.sha }}
+          severity-cutoff: high
+          only-fixed: true
+          fail-build: true
+          output-format: table
 
       # Build and push Docker image with Buildx (don't push on PR)
       # https://github.com/docker/build-push-action
@@ -111,7 +179,27 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          platforms: linux/amd64, linux/arm64
+          platforms: linux/amd64,linux/arm64
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          provenance: mode=max
+          sbom: true
+          cache-from: ${{ env.CACHE_FROM }}
+          cache-to: ${{ env.CACHE_TO }}
+
+      # https://github.com/sigstore/cosign-installer
+      - name: Install cosign
+        if: github.event_name != 'pull_request'
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      # Keyless signing: cosign uses the workflow's OIDC identity, so no keys are stored.
+      # Verify with: cosign verify <image>@<digest> \
+      #   --certificate-identity-regexp 'https://github.com/<owner>/<repo>/' \
+      #   --certificate-oidc-issuer https://token.actions.githubusercontent.com
+      - name: Sign the published image
+        if: github.event_name != 'pull_request'
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+          DIGEST: ${{ steps.build-and-push.outputs.digest }}
+        run: echo "${TAGS}" | xargs -I {} cosign sign --yes "{}@${DIGEST}"
