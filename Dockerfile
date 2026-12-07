@@ -3,17 +3,25 @@
 # The base image is pinned by digest so builds are reproducible.
 # Dependabot (.github/dependabot.yml) keeps the tag and digest up to date.
 
-# ---- Builder stage: install dependencies into a virtual environment ----
+# uv is copied from its official image, pinned by digest like the base image.
+FROM ghcr.io/astral-sh/uv:0.13.13@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af AS uv
+
+# ---- Builder stage: install locked runtime dependencies into a virtual environment ----
 FROM python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS builder
 
-ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
-    PIP_NO_CACHE_DIR=1
+COPY --from=uv /uv /usr/local/bin/uv
 
-RUN python -m venv /opt/venv
-ENV PATH="/opt/venv/bin:${PATH}"
+# Use the base image's Python, create the environment at /opt/venv,
+# and precompile bytecode so the read-only runtime doesn't need to write it.
+ENV UV_PYTHON_DOWNLOADS=never \
+    UV_PROJECT_ENVIRONMENT=/opt/venv \
+    UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy
 
-COPY requirements.txt .
-RUN pip install --requirement requirements.txt
+WORKDIR /build
+COPY pyproject.toml uv.lock .python-version ./
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --locked --no-dev
 
 # ---- Runtime stage: only the virtual environment and the app ----
 FROM python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e
