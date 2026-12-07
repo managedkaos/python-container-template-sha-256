@@ -219,3 +219,22 @@ These are the findings from a review of the template, with a proposed fix for ea
 - **Dependency management:** uv (see 5.1).
 - **Test framework:** pytest with pytest-cov (see 5.3).
 - **Project layout:** flat (see 5.4).
+
+## For Consideration
+
+### Add zizmor as a pre-commit hook
+
+- **Context:** [zizmor](https://docs.zizmor.sh/) is a static analysis tool for GitHub Actions. It found credential persistence, template injection and cache-poisoning risks in `publish-image-to-ghcr.yml`. Those have been fixed or marked as reviewed with inline `# zizmor: ignore[...]` comments.
+- **Proposal:** Run zizmor on every commit so new workflow changes are checked before they're pushed. Add this to `.pre-commit-config.yaml`:
+
+  ```yaml
+  - repo: https://github.com/zizmorcore/zizmor-pre-commit
+    rev: v1.33.1
+    hooks:
+      - id: zizmor
+  ```
+
+  The hook checks `.github/workflows/*.yml`, `.github/dependabot.yml` and `.pre-commit-config.yaml`. Because CI already runs `pre-commit run --all-files`, the lint job would run it too.
+- **Trade-offs:**
+  - By default the hook runs in offline mode. Offline mode skips checks that need the GitHub API, including the check that each pinned SHA is a real commit in that action's repository rather than an impostor commit from a fork. For those checks, run `GH_TOKEN=$(gh auth token) uvx zizmor .github/workflows/` locally from time to time, or pass a token to the hook in CI.
+  - zizmor reports some findings at low confidence. Expect to add an occasional `# zizmor: ignore[<rule>]` comment, with a note saying why the finding doesn't apply.
