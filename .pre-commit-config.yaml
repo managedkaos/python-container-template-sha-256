@@ -12,6 +12,12 @@ repos:
       - id: trailing-whitespace
       - id: end-of-file-fixer
 
+  # Fail if uv.lock is out of date with pyproject.toml
+  - repo: https://github.com/astral-sh/uv-pre-commit
+    rev: 0.13.13
+    hooks:
+      - id: uv-lock
+
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.17.6
     hooks:

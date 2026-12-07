@@ -32,13 +32,13 @@ jobs:
           # No job pushes to git, so don't leave the token in the workspace
           persist-credentials: false
 
-      - name: Setup Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0 # zizmor: ignore[cache-poisoning]
+      # Installs uv (version from [tool.uv] required-version in pyproject.toml).
+      # uv installs the Python version in .python-version when dependencies are synced.
+      - name: Setup uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2 # zizmor: ignore[cache-poisoning]
         with:
-          python-version: "3.15"
-          # Reviewed: the pip cache is only used to lint and test, never to build the published image
-          cache: pip # zizmor: ignore[cache-poisoning]
-          cache-dependency-path: "*requirements.txt"
+          # Reviewed: the uv cache is only used to lint and test, never to build the published image
+          enable-cache: true # zizmor: ignore[cache-poisoning]
 
       # Reviewed: pre-commit environments are only used to lint, never to build the published image
       - name: Cache pre-commit environments
@@ -54,7 +54,7 @@ jobs:
         run: make lint
 
       - name: Run pre-commit checks
-        run: pre-commit run --all-files --show-diff-on-failure
+        run: uv run pre-commit run --all-files --show-diff-on-failure
 
   test:
     runs-on: ubuntu-latest
@@ -64,18 +64,18 @@ jobs:
           # No job pushes to git, so don't leave the token in the workspace
           persist-credentials: false
 
-      - name: Setup Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0 # zizmor: ignore[cache-poisoning]
+      # Installs uv (version from [tool.uv] required-version in pyproject.toml).
+      # uv installs the Python version in .python-version when dependencies are synced.
+      - name: Setup uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2 # zizmor: ignore[cache-poisoning]
         with:
-          python-version: "3.15"
-          # Reviewed: the pip cache is only used to lint and test, never to build the published image
-          cache: pip # zizmor: ignore[cache-poisoning]
-          cache-dependency-path: "*requirements.txt"
+          # Reviewed: the uv cache is only used to lint and test, never to build the published image
+          enable-cache: true # zizmor: ignore[cache-poisoning]
 
       - name: Install dependencies
         run: make development-requirements
 
-      - name: Test with unittest
+      - name: Test with pytest
         run: make test
 
   build:

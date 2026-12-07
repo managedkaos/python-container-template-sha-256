@@ -2,4 +2,6 @@
 # If your app needs more files at build time, add a "!<path>" line below.
 *
 !main.py
-!requirements.txt
+!pyproject.toml
+!uv.lock
+!.python-version
