@@ -48,3 +48,27 @@ The following hooks are configured to run automatically on commit:
 - `make pre-commit-clean` - Remove pre-commit hooks
 - `make lint` - Run linting tools manually
 - `make fmt` - Format code with black and isort
+- `make shell` - Open a shell in the image built by `make build`
+
+## Debugging
+
+The image runs the app and exits, so there is usually no running container to `docker exec` into. Start a new container with a shell instead:
+
+```bash
+make build
+make shell
+```
+
+`make shell` runs `docker run --rm -it --entrypoint sh <image>`. The shell starts in `/app` as the unprivileged `app` user. The script is executable and on `PATH`, so you can run it from any directory:
+
+```bash
+main.py hello
+```
+
+To explore the code interactively, start Python as the entry point instead:
+
+```bash
+docker run --rm -it --entrypoint python <image>
+>>> import main
+>>> main.custom_function("hello")
+```
