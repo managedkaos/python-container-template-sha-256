@@ -107,6 +107,7 @@ make run ARGS=hello         # Pass arguments to main.py
 The image is hardened:
 
 - Both the Python and uv base images are pinned by digest.
+- Debian security updates are applied at build time, so fixes released after the base image was published are included.
 - Dependencies are installed from `uv.lock` in a builder stage. The final image contains only the virtual environment and `main.py`, with no uv and no dev tools.
 - The app runs as the unprivileged `app` user (UID 10001).
 - `main.py` is owned by root, so the app can't modify its own code.

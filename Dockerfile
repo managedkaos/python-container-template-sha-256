@@ -35,6 +35,14 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     PATH="/app:/opt/venv/bin:${PATH}"
 
+# Apply Debian security updates published since the base image was built.
+# This keeps the image patched when Debian releases fixes before the base image
+# is republished. The trade-off: builds of the same commit can differ by the
+# updates available on the day they're built.
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
+
 # Run as an unprivileged user. A numeric UID lets Kubernetes verify runAsNonRoot.
 RUN groupadd --system --gid 10001 app \
     && useradd --system --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app
