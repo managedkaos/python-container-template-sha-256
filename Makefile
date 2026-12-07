@@ -54,6 +54,9 @@ test: development-requirements ## Run the unit tests with pytest and coverage
 build: lint test ## Lint, test, and build the Docker image
 	docker build --tag $(APP):$(TAG) .
 
+run: ## Run the built image; pass arguments with ARGS=...
+	docker run --rm --name $(APP) $(APP):$(TAG) $(ARGS)
+
 shell: ## Open a shell in the image built by make build
 	docker run --rm -it --entrypoint sh $(APP):$(TAG)
 
@@ -63,4 +66,4 @@ clean: ## Remove the container and local cache files
 	@rm -rf ./__pycache__ ./tests/__pycache__ .ruff_cache .pytest_cache .coverage
 	@rm -f .*~ *.pyc
 
-.PHONY: help all requirements lint fmt test build shell clean development-requirements lock upgrade pre-commit-install pre-commit-run pre-commit-update pre-commit-clean secrets-baseline
+.PHONY: help all requirements lint fmt test build run shell clean development-requirements lock upgrade pre-commit-install pre-commit-run pre-commit-update pre-commit-clean secrets-baseline
